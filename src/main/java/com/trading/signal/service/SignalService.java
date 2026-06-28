@@ -27,7 +27,7 @@ public class SignalService {
 
     @Transactional
     public SignalResponse createSignal(SignalCreateRequest request) {
-        Signal signal = Signal.builder()
+        var signal = Signal.builder()
                 .symbol(request.getSymbol().toUpperCase())
                 .direction(request.getDirection())
                 .entryPrice(request.getEntryPrice())
@@ -38,8 +38,8 @@ public class SignalService {
                 .status(SignalStatus.OPEN)
                 .build();
 
-        Signal saved = signalRepository.save(signal);
-        log.info("Created signal id={} symbol={} direction={}", saved.getId(), saved.getSymbol(), saved.getDirection());
+        var saved = signalRepository.save(signal);
+        log.info("Created signal [id={}, symbol={}, direction={}]", saved.getId(), saved.getSymbol(), saved.getDirection());
         return toResponse(saved);
     }
 
@@ -52,27 +52,20 @@ public class SignalService {
 
     @Transactional(readOnly = true)
     public SignalResponse getSignalById(Long id) {
-        Signal signal = signalRepository.findById(id)
-                .orElseThrow(() -> new SignalNotFoundException(id));
+        var signal = findOrThrow(id);
         return toResponse(signal);
     }
 
     @Transactional
     public SignalStatusResponse getSignalStatus(Long id) {
-        Signal signal = signalRepository.findById(id)
-                .orElseThrow(() -> new SignalNotFoundException(id));
+        var signal = findOrThrow(id);
 
-        BigDecimal currentPrice = binanceService.getCurrentPrice(signal.getSymbol());
-        SignalStatus newStatus = evaluationService.evaluateStatus(signal, currentPrice);
-        BigDecimal roi = evaluationService.calculateRoi(signal, currentPrice);
+        var currentPrice = binanceService.getCurrentPrice(signal.getSymbol());
+        var newStatus    = evaluationService.evaluateStatus(signal, currentPrice);
+        var roi          = evaluationService.calculateRoi(signal, currentPrice);
 
         if (newStatus != signal.getStatus()) {
-            signal.setStatus(newStatus);
-            if (newStatus == SignalStatus.TARGET_HIT || newStatus == SignalStatus.STOPLOSS_HIT) {
-                signal.setRealizedRoi(roi);
-            }
-            signalRepository.save(signal);
-            log.info("Signal id={} status changed to {}", id, newStatus);
+            persistStatusChange(signal, newStatus, roi);
         }
 
         return SignalStatusResponse.builder()
@@ -89,35 +82,52 @@ public class SignalService {
             throw new SignalNotFoundException(id);
         }
         signalRepository.deleteById(id);
-        log.info("Deleted signal id={}", id);
+        log.info("Deleted signal [id={}]", id);
     }
 
+    // Runs every 30 seconds to auto-close signals that have hit their levels or expired
     @Scheduled(cron = "${signal.evaluation.cron}")
     @Transactional
     public void evaluateOpenSignals() {
-        List<Signal> openSignals = signalRepository.findByStatus(SignalStatus.OPEN);
+        var openSignals = signalRepository.findByStatus(SignalStatus.OPEN);
         if (openSignals.isEmpty()) return;
 
-        log.debug("Evaluating {} open signals", openSignals.size());
+        log.debug("Background evaluation — checking {} open signal(s)", openSignals.size());
 
-        for (Signal signal : openSignals) {
+        for (var signal : openSignals) {
             try {
-                BigDecimal currentPrice = binanceService.getCurrentPrice(signal.getSymbol());
-                SignalStatus newStatus = evaluationService.evaluateStatus(signal, currentPrice);
+                var price     = binanceService.getCurrentPrice(signal.getSymbol());
+                var newStatus = evaluationService.evaluateStatus(signal, price);
 
                 if (newStatus != SignalStatus.OPEN) {
-                    BigDecimal roi = evaluationService.calculateRoi(signal, currentPrice);
-                    signal.setStatus(newStatus);
-                    if (newStatus == SignalStatus.TARGET_HIT || newStatus == SignalStatus.STOPLOSS_HIT) {
-                        signal.setRealizedRoi(roi);
-                    }
-                    signalRepository.save(signal);
-                    log.info("Scheduled: Signal id={} transitioned to {}", signal.getId(), newStatus);
+                    var roi = evaluationService.calculateRoi(signal, price);
+                    persistStatusChange(signal, newStatus, roi);
                 }
             } catch (Exception ex) {
-                log.error("Error evaluating signal id={}: {}", signal.getId(), ex.getMessage());
+                log.warn("Could not evaluate signal [id={}]: {}", signal.getId(), ex.getMessage());
             }
         }
+    }
+
+    // ---- helpers ----
+
+    private Signal findOrThrow(Long id) {
+        return signalRepository.findById(id)
+                .orElseThrow(() -> new SignalNotFoundException(id));
+    }
+
+    private void persistStatusChange(Signal signal, SignalStatus newStatus, BigDecimal roi) {
+        signal.setStatus(newStatus);
+
+        // Only lock in the ROI when the signal actually closed on a price level
+        boolean closedOnLevel = newStatus == SignalStatus.TARGET_HIT
+                             || newStatus == SignalStatus.STOPLOSS_HIT;
+        if (closedOnLevel) {
+            signal.setRealizedRoi(roi);
+        }
+
+        signalRepository.save(signal);
+        log.info("Signal [id={}] transitioned → {}", signal.getId(), newStatus);
     }
 
     private SignalResponse toResponse(Signal signal) {

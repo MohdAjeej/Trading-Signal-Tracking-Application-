@@ -29,121 +29,111 @@ class SignalValidatorTest {
 
     @Test
     void buySignal_valid_withCorrectPriceLevels() {
-        SignalCreateRequest request = validBuyRequest();
-        assertThat(validator.validate(request)).isEmpty();
+        assertThat(validator.validate(validBuyRequest())).isEmpty();
     }
 
     @Test
     void buySignal_invalid_whenStopLossAboveEntry() {
-        SignalCreateRequest request = validBuyRequest();
-        request.setStopLoss(BigDecimal.valueOf(105)); // SL > entry (100)
-        Set<ConstraintViolation<SignalCreateRequest>> violations = validator.validate(request);
-        assertThat(violations).isNotEmpty();
-        assertThat(violations).anyMatch(v -> v.getMessage().contains("stop loss must be less than entry price"));
+        var req = validBuyRequest();
+        req.setStopLoss(BigDecimal.valueOf(105));
+        assertHasViolation(validator.validate(req), "stop loss must be below entry price");
     }
 
     @Test
     void buySignal_invalid_whenStopLossEqualsEntry() {
-        SignalCreateRequest request = validBuyRequest();
-        request.setStopLoss(BigDecimal.valueOf(100));
-        Set<ConstraintViolation<SignalCreateRequest>> violations = validator.validate(request);
-        assertThat(violations).anyMatch(v -> v.getMessage().contains("stop loss must be less than entry price"));
+        var req = validBuyRequest();
+        req.setStopLoss(BigDecimal.valueOf(100));
+        assertHasViolation(validator.validate(req), "stop loss must be below entry price");
     }
 
     @Test
     void buySignal_invalid_whenTargetBelowEntry() {
-        SignalCreateRequest request = validBuyRequest();
-        request.setTargetPrice(BigDecimal.valueOf(95)); // TP < entry (100)
-        Set<ConstraintViolation<SignalCreateRequest>> violations = validator.validate(request);
-        assertThat(violations).anyMatch(v -> v.getMessage().contains("target price must be greater than entry price"));
+        var req = validBuyRequest();
+        req.setTargetPrice(BigDecimal.valueOf(95));
+        assertHasViolation(validator.validate(req), "target price must be above entry price");
     }
 
     @Test
     void buySignal_invalid_whenTargetEqualsEntry() {
-        SignalCreateRequest request = validBuyRequest();
-        request.setTargetPrice(BigDecimal.valueOf(100));
-        Set<ConstraintViolation<SignalCreateRequest>> violations = validator.validate(request);
-        assertThat(violations).anyMatch(v -> v.getMessage().contains("target price must be greater than entry price"));
+        var req = validBuyRequest();
+        req.setTargetPrice(BigDecimal.valueOf(100));
+        assertHasViolation(validator.validate(req), "target price must be above entry price");
     }
 
     // ---- SELL Validation ----
 
     @Test
     void sellSignal_valid_withCorrectPriceLevels() {
-        SignalCreateRequest request = validSellRequest();
-        assertThat(validator.validate(request)).isEmpty();
+        assertThat(validator.validate(validSellRequest())).isEmpty();
     }
 
     @Test
     void sellSignal_invalid_whenStopLossBelowEntry() {
-        SignalCreateRequest request = validSellRequest();
-        request.setStopLoss(BigDecimal.valueOf(95)); // SL < entry (100)
-        Set<ConstraintViolation<SignalCreateRequest>> violations = validator.validate(request);
-        assertThat(violations).anyMatch(v -> v.getMessage().contains("stop loss must be greater than entry price"));
+        var req = validSellRequest();
+        req.setStopLoss(BigDecimal.valueOf(95));
+        assertHasViolation(validator.validate(req), "stop loss must be above entry price");
     }
 
     @Test
     void sellSignal_invalid_whenTargetAboveEntry() {
-        SignalCreateRequest request = validSellRequest();
-        request.setTargetPrice(BigDecimal.valueOf(110)); // TP > entry (100)
-        Set<ConstraintViolation<SignalCreateRequest>> violations = validator.validate(request);
-        assertThat(violations).anyMatch(v -> v.getMessage().contains("target price must be less than entry price"));
+        var req = validSellRequest();
+        req.setTargetPrice(BigDecimal.valueOf(110));
+        assertHasViolation(validator.validate(req), "target price must be below entry price");
     }
 
     // ---- Time Validation ----
 
     @Test
     void request_invalid_whenEntryTimeMoreThan24HoursAgo() {
-        SignalCreateRequest request = validBuyRequest();
-        request.setEntryTime(LocalDateTime.now().minusHours(25));
-        Set<ConstraintViolation<SignalCreateRequest>> violations = validator.validate(request);
-        assertThat(violations).anyMatch(v -> v.getMessage().contains("24 hours"));
+        var req = validBuyRequest();
+        req.setEntryTime(LocalDateTime.now().minusHours(25));
+        assertHasViolation(validator.validate(req), "more than 24 hours in the past");
     }
 
     @Test
-    void request_valid_whenEntryTimeExactly24HoursAgo() {
-        SignalCreateRequest request = validBuyRequest();
-        // Just within the 24h window
-        request.setEntryTime(LocalDateTime.now().minusHours(23).minusMinutes(59));
-        assertThat(validator.validate(request)).isEmpty();
+    void request_valid_whenEntryTimeJustWithin24Hours() {
+        var req = validBuyRequest();
+        req.setEntryTime(LocalDateTime.now().minusHours(23).minusMinutes(59));
+        assertThat(validator.validate(req)).isEmpty();
     }
 
     @Test
     void request_invalid_whenExpiryBeforeEntry() {
-        SignalCreateRequest request = validBuyRequest();
-        request.setExpiryTime(request.getEntryTime().minusHours(1));
-        Set<ConstraintViolation<SignalCreateRequest>> violations = validator.validate(request);
-        assertThat(violations).anyMatch(v -> v.getMessage().contains("Expiry time must be after entry time"));
+        var req = validBuyRequest();
+        req.setExpiryTime(req.getEntryTime().minusHours(1));
+        assertHasViolation(validator.validate(req), "Expiry time must be after entry time");
     }
 
     @Test
     void request_invalid_whenExpiryEqualsEntry() {
-        SignalCreateRequest request = validBuyRequest();
-        request.setExpiryTime(request.getEntryTime());
-        Set<ConstraintViolation<SignalCreateRequest>> violations = validator.validate(request);
-        assertThat(violations).anyMatch(v -> v.getMessage().contains("Expiry time must be after entry time"));
+        var req = validBuyRequest();
+        req.setExpiryTime(req.getEntryTime());
+        assertHasViolation(validator.validate(req), "Expiry time must be after entry time");
     }
 
     @Test
     void request_invalid_whenSymbolIsBlank() {
-        SignalCreateRequest request = validBuyRequest();
-        request.setSymbol("");
-        Set<ConstraintViolation<SignalCreateRequest>> violations = validator.validate(request);
-        assertThat(violations).anyMatch(v -> v.getMessage().contains("Symbol is required"));
+        var req = validBuyRequest();
+        req.setSymbol("");
+        assertHasViolation(validator.validate(req), "Symbol is required");
     }
 
     @Test
     void request_invalid_whenDirectionIsNull() {
-        SignalCreateRequest request = validBuyRequest();
-        request.setDirection(null);
-        Set<ConstraintViolation<SignalCreateRequest>> violations = validator.validate(request);
-        assertThat(violations).anyMatch(v -> v.getMessage().contains("Direction is required"));
+        var req = validBuyRequest();
+        req.setDirection(null);
+        assertHasViolation(validator.validate(req), "Direction is required");
     }
 
-    // ---- Helpers ----
+    // ---- helpers ----
+
+    private void assertHasViolation(Set<ConstraintViolation<SignalCreateRequest>> violations, String fragment) {
+        assertThat(violations).isNotEmpty();
+        assertThat(violations).anyMatch(v -> v.getMessage().contains(fragment));
+    }
 
     private SignalCreateRequest validBuyRequest() {
-        SignalCreateRequest req = new SignalCreateRequest();
+        var req = new SignalCreateRequest();
         req.setSymbol("BTCUSDT");
         req.setDirection(Direction.BUY);
         req.setEntryPrice(BigDecimal.valueOf(100));
@@ -155,7 +145,7 @@ class SignalValidatorTest {
     }
 
     private SignalCreateRequest validSellRequest() {
-        SignalCreateRequest req = new SignalCreateRequest();
+        var req = new SignalCreateRequest();
         req.setSymbol("ETHUSDT");
         req.setDirection(Direction.SELL);
         req.setEntryPrice(BigDecimal.valueOf(100));

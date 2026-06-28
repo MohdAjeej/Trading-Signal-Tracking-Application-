@@ -18,26 +18,30 @@ public class BinanceService {
     private final RestClient binanceRestClient;
 
     public BigDecimal getCurrentPrice(String symbol) {
-        try {
-            log.debug("Fetching price for symbol: {}", symbol);
+        var upperSymbol = symbol.toUpperCase();
+        log.debug("Fetching live price for {}", upperSymbol);
 
+        try {
             @SuppressWarnings("unchecked")
-            Map<String, String> response = binanceRestClient.get()
-                    .uri("/api/v3/ticker/price?symbol={symbol}", symbol.toUpperCase())
+            var response = (Map<String, String>) binanceRestClient.get()
+                    .uri("/api/v3/ticker/price?symbol={symbol}", upperSymbol)
                     .retrieve()
                     .body(Map.class);
 
-            if (response == null || !response.containsKey("price")) {
-                throw new BinanceApiException("Invalid response from Binance for symbol: " + symbol);
-            }
-
-            BigDecimal price = new BigDecimal(response.get("price"));
-            log.debug("Current price for {}: {}", symbol, price);
-            return price;
+            return parsePrice(response, upperSymbol);
 
         } catch (RestClientException ex) {
-            log.error("Failed to fetch price for symbol {} from Binance", symbol, ex);
-            throw new BinanceApiException(symbol, ex);
+            log.error("Binance API call failed for symbol {}: {}", upperSymbol, ex.getMessage());
+            throw new BinanceApiException(upperSymbol, ex);
         }
+    }
+
+    private BigDecimal parsePrice(Map<String, String> response, String symbol) {
+        if (response == null || !response.containsKey("price")) {
+            throw new BinanceApiException("Invalid response from Binance for " + symbol);
+        }
+        var price = new BigDecimal(response.get("price"));
+        log.debug("{} current price: {}", symbol, price);
+        return price;
     }
 }

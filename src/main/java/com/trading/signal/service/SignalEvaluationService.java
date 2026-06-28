@@ -3,59 +3,59 @@ package com.trading.signal.service;
 import com.trading.signal.entity.Signal;
 import com.trading.signal.enums.Direction;
 import com.trading.signal.enums.SignalStatus;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
 
+import static com.trading.signal.enums.SignalStatus.*;
+
 @Service
-@Slf4j
 public class SignalEvaluationService {
 
     public SignalStatus evaluateStatus(Signal signal, BigDecimal currentPrice) {
-        // Final states never change
-        if (signal.getStatus() == SignalStatus.TARGET_HIT
-                || signal.getStatus() == SignalStatus.STOPLOSS_HIT
-                || signal.getStatus() == SignalStatus.EXPIRED) {
+        // Terminal states are permanent — never re-evaluate
+        if (isTerminal(signal.getStatus())) {
             return signal.getStatus();
         }
 
-        if (signal.getDirection() == Direction.BUY) {
-            if (currentPrice.compareTo(signal.getTargetPrice()) >= 0) {
-                return SignalStatus.TARGET_HIT;
-            }
-            if (currentPrice.compareTo(signal.getStopLoss()) <= 0) {
-                return SignalStatus.STOPLOSS_HIT;
-            }
-        } else {
-            if (currentPrice.compareTo(signal.getTargetPrice()) <= 0) {
-                return SignalStatus.TARGET_HIT;
-            }
-            if (currentPrice.compareTo(signal.getStopLoss()) >= 0) {
-                return SignalStatus.STOPLOSS_HIT;
-            }
-        }
+        return signal.getDirection() == Direction.BUY
+                ? evaluateBuy(signal, currentPrice)
+                : evaluateSell(signal, currentPrice);
+    }
 
-        if (LocalDateTime.now().isAfter(signal.getExpiryTime())) {
-            return SignalStatus.EXPIRED;
-        }
+    private SignalStatus evaluateBuy(Signal signal, BigDecimal price) {
+        if (price.compareTo(signal.getTargetPrice()) >= 0) return TARGET_HIT;
+        if (price.compareTo(signal.getStopLoss())    <= 0) return STOPLOSS_HIT;
+        if (isExpired(signal))                             return EXPIRED;
+        return OPEN;
+    }
 
-        return SignalStatus.OPEN;
+    private SignalStatus evaluateSell(Signal signal, BigDecimal price) {
+        if (price.compareTo(signal.getTargetPrice()) <= 0) return TARGET_HIT;
+        if (price.compareTo(signal.getStopLoss())    >= 0) return STOPLOSS_HIT;
+        if (isExpired(signal))                             return EXPIRED;
+        return OPEN;
     }
 
     public BigDecimal calculateRoi(Signal signal, BigDecimal currentPrice) {
-        BigDecimal roi;
-        if (signal.getDirection() == Direction.BUY) {
-            roi = currentPrice.subtract(signal.getEntryPrice())
-                    .divide(signal.getEntryPrice(), 10, RoundingMode.HALF_UP)
-                    .multiply(BigDecimal.valueOf(100));
-        } else {
-            roi = signal.getEntryPrice().subtract(currentPrice)
-                    .divide(signal.getEntryPrice(), 10, RoundingMode.HALF_UP)
-                    .multiply(BigDecimal.valueOf(100));
-        }
-        return roi.setScale(2, RoundingMode.HALF_UP);
+        // BUY profits when price rises; SELL profits when price falls
+        BigDecimal priceDiff = signal.getDirection() == Direction.BUY
+                ? currentPrice.subtract(signal.getEntryPrice())
+                : signal.getEntryPrice().subtract(currentPrice);
+
+        return priceDiff
+                .divide(signal.getEntryPrice(), 10, RoundingMode.HALF_UP)
+                .multiply(BigDecimal.valueOf(100))
+                .setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private boolean isTerminal(SignalStatus status) {
+        return status == TARGET_HIT || status == STOPLOSS_HIT || status == EXPIRED;
+    }
+
+    private boolean isExpired(Signal signal) {
+        return LocalDateTime.now().isAfter(signal.getExpiryTime());
     }
 }

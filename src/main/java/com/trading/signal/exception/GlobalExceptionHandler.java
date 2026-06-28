@@ -15,59 +15,59 @@ import java.util.List;
 public class GlobalExceptionHandler {
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
-    public ResponseEntity<ErrorResponse> handleValidationErrors(MethodArgumentNotValidException ex) {
-        List<String> errors = ex.getBindingResult().getAllErrors()
+    public ResponseEntity<ErrorResponse> handleValidation(MethodArgumentNotValidException ex) {
+        var errors = ex.getBindingResult().getAllErrors()
                 .stream()
-                .map(error -> error.getDefaultMessage())
+                .map(e -> e.getDefaultMessage())
                 .toList();
-
-        return ResponseEntity.badRequest().body(ErrorResponse.builder()
-                .status(HttpStatus.BAD_REQUEST.value())
-                .message("Validation failed")
-                .errors(errors)
-                .timestamp(LocalDateTime.now())
-                .build());
+        return badRequest("Validation failed", errors);
     }
 
     @ExceptionHandler(ConstraintViolationException.class)
     public ResponseEntity<ErrorResponse> handleConstraintViolation(ConstraintViolationException ex) {
-        List<String> errors = ex.getConstraintViolations()
+        var errors = ex.getConstraintViolations()
                 .stream()
                 .map(cv -> cv.getMessage())
                 .toList();
-
-        return ResponseEntity.badRequest().body(ErrorResponse.builder()
-                .status(HttpStatus.BAD_REQUEST.value())
-                .message("Validation failed")
-                .errors(errors)
-                .timestamp(LocalDateTime.now())
-                .build());
+        return badRequest("Validation failed", errors);
     }
 
     @ExceptionHandler(SignalNotFoundException.class)
-    public ResponseEntity<ErrorResponse> handleSignalNotFound(SignalNotFoundException ex) {
-        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(ErrorResponse.builder()
-                .status(HttpStatus.NOT_FOUND.value())
-                .message(ex.getMessage())
-                .timestamp(LocalDateTime.now())
-                .build());
+    public ResponseEntity<ErrorResponse> handleNotFound(SignalNotFoundException ex) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(errorBody(HttpStatus.NOT_FOUND, ex.getMessage()));
     }
 
     @ExceptionHandler(BinanceApiException.class)
-    public ResponseEntity<ErrorResponse> handleBinanceApiException(BinanceApiException ex) {
-        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(ErrorResponse.builder()
-                .status(HttpStatus.SERVICE_UNAVAILABLE.value())
-                .message(ex.getMessage())
-                .timestamp(LocalDateTime.now())
-                .build());
+    public ResponseEntity<ErrorResponse> handleBinanceError(BinanceApiException ex) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .body(errorBody(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage()));
     }
 
     @ExceptionHandler(Exception.class)
-    public ResponseEntity<ErrorResponse> handleGenericException(Exception ex) {
-        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(ErrorResponse.builder()
-                .status(HttpStatus.INTERNAL_SERVER_ERROR.value())
-                .message("An unexpected error occurred")
+    public ResponseEntity<ErrorResponse> handleUnexpected(Exception ex) {
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .body(errorBody(HttpStatus.INTERNAL_SERVER_ERROR, "Something went wrong on our end"));
+    }
+
+    // ---- helpers ----
+
+    private ResponseEntity<ErrorResponse> badRequest(String message, List<String> errors) {
+        return ResponseEntity.badRequest().body(
+                ErrorResponse.builder()
+                        .status(HttpStatus.BAD_REQUEST.value())
+                        .message(message)
+                        .errors(errors)
+                        .timestamp(LocalDateTime.now())
+                        .build()
+        );
+    }
+
+    private ErrorResponse errorBody(HttpStatus status, String message) {
+        return ErrorResponse.builder()
+                .status(status.value())
+                .message(message)
                 .timestamp(LocalDateTime.now())
-                .build());
+                .build();
     }
 }
